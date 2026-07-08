@@ -22,10 +22,12 @@ model Proveedor {
 model Producto {
   id          String    @id @default(cuid())
   nombre      String
+  codigoBarras String?  // RF1: campo opcional para búsqueda rápida
   descripcion String?
   stockActual Int
   stockMinimo Int
-  precio      Float
+  precioCompra Float    // RF1: precio al que se compra al proveedor
+  precioVenta  Float    // RF1: precio al que se vende al público
   categoria   String?
   proveedorId String
   createdAt   DateTime @default(now())

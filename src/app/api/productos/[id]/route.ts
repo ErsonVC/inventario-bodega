@@ -8,38 +8,45 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { stockActual } = body;
 
-    if (typeof stockActual !== 'number' || stockActual < 0) {
-      return NextResponse.json(
-        { error: 'El stock debe ser un número positivo' },
-        { status: 400 }
-      );
+    const updateData: Record<string, unknown> = {};
+    const allowedFields = ['nombre', 'codigoBarras', 'stockActual', 'stockMinimo', 'precioCompra', 'precioVenta', 'categoria', 'proveedorId'];
+
+    for (const field of allowedFields) {
+      if (body[field] !== undefined) {
+        updateData[field] = field === 'nombre' || field === 'codigoBarras' || field === 'categoria'
+          ? (body[field] as string)?.trim() || null
+          : body[field];
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json({ error: 'No hay campos para actualizar' }, { status: 400 });
     }
 
     const producto = await db.producto.update({
       where: { id },
-      data: { stockActual },
+      data: updateData,
       include: { proveedor: true },
     });
 
-    return NextResponse.json({
-      id: producto.id,
-      nombre: producto.nombre,
-      stockActual: producto.stockActual,
-      stockMinimo: producto.stockMinimo,
-      estado:
-        producto.stockActual === 0
-          ? 'AGOTADO'
-          : producto.stockActual <= producto.stockMinimo
-            ? 'POR_AGOTARSE'
-            : 'NORMAL',
-    });
+    return NextResponse.json(producto);
   } catch (error) {
-    console.error('Error al actualizar stock:', error);
-    return NextResponse.json(
-      { error: 'No se pudo actualizar el stock' },
-      { status: 500 }
-    );
+    console.error('Error al actualizar producto:', error);
+    return NextResponse.json({ error: 'No se pudo actualizar' }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    await db.producto.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Error al eliminar producto:', error);
+    return NextResponse.json({ error: 'No se pudo eliminar' }, { status: 500 });
   }
 }
