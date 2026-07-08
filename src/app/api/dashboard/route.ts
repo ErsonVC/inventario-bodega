@@ -26,6 +26,7 @@ export async function GET() {
       .sort((a, b) => a.stockActual - b.stockActual || a.nombre.localeCompare(b.nombre));
 
     const alertasCriticas = productosConStockBajo.length;
+    const productosSaludables = totalProductos - alertasCriticas;
 
     // Obtener info de la tienda
     const tienda = await db.tienda.findFirst({
@@ -57,6 +58,7 @@ export async function GET() {
         totalProductos,
         totalProveedores,
         alertasCriticas,
+        productosSaludables,
       },
       alertas,
       tienda: tienda

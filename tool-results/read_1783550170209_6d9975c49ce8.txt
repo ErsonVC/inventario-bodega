@@ -1,0 +1,770 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Package,
+     7→  Users,
+     8→  AlertTriangle,
+     9→  ArrowDown,
+    10→  ArrowUpRight,
+    11→  Phone,
+    12→  MessageCircle,
+    13→  Store,
+    14→  TrendingDown,
+    15→  ShoppingCart,
+    16→  Loader2,
+    17→  RefreshCw,
+    18→  ChevronRight,
+    19→  CircleAlert,
+    20→  X,
+    21→} from 'lucide-react';
+    22→import {
+    23→  Card,
+    24→  CardContent,
+    25→  CardDescription,
+    26→  CardHeader,
+    27→  CardTitle,
+    28→} from '@/components/ui/card';
+    29→import { Badge } from '@/components/ui/badge';
+    30→import { Button } from '@/components/ui/button';
+    31→import { Skeleton } from '@/components/ui/skeleton';
+    32→import { Separator } from '@/components/ui/separator';
+    33→import { ScrollArea } from '@/components/ui/scroll-area';
+    34→import {
+    35→  Tooltip,
+    36→  TooltipContent,
+    37→  TooltipProvider,
+    38→  TooltipTrigger,
+    39→} from '@/components/ui/tooltip';
+    40→import {
+    41→  Dialog,
+    42→  DialogContent,
+    43→  DialogDescription,
+    44→  DialogFooter,
+    45→  DialogHeader,
+    46→  DialogTitle,
+    47→  DialogTrigger,
+    48→} from '@/components/ui/dialog';
+    49→import { Progress } from '@/components/ui/progress';
+    50→
+    51→// ─── Types ───────────────────────────────────────────────────────
+    52→
+    53→interface ProveedorInfo {
+    54→  nombre: string;
+    55→  contacto: string;
+    56→  telefono: string;
+    57→  empresa: string;
+    58→}
+    59→
+    60→interface AlertaProducto {
+    61→  id: string;
+    62→  nombre: string;
+    63→  stockActual: number;
+    64→  stockMinimo: number;
+    65→  precio: number;
+    66→  categoria: string | null;
+    67→  estado: 'AGOTADO' | 'POR_AGOTARSE';
+    68→  proveedor: ProveedorInfo;
+    69→}
+    70→
+    71→interface Kpis {
+    72→  totalProductos: number;
+    73→  totalProveedores: number;
+    74→  alertasCriticas: number;
+    75→}
+    76→
+    77→interface TiendaInfo {
+    78→  nombre: string;
+    79→  propietario: string;
+    80→}
+    81→
+    82→interface DashboardData {
+    83→  kpis: Kpis;
+    84→  alertas: AlertaProducto[];
+    85→  tienda: TiendaInfo;
+    86→}
+    87→
+    88→// ─── Helpers ─────────────────────────────────────────────────────
+    89→
+    90→/**
+    91→ * Construye la URL de WhatsApp con el mensaje pre-llenado.
+    92→ * Codifica correctamente todos los caracteres especiales.
+    93→ */
+    94→function buildWhatsAppUrl(
+    95→  telefono: string,
+    96→  nombreContacto: string,
+    97→  nombreTienda: string,
+    98→  nombreProducto: string,
+    99→  stockActual: number
+   100→): string {
+   101→  const mensaje =
+   102→    `Hola ${nombreContacto}, le saluda la Tienda de ${nombreTienda}. ` +
+   103→    `Necesito realizar un pedido urgente del producto: ${nombreProducto} ` +
+   104→    `debido a que nos encontramos con stock bajo (${stockActual} unidades disponibles). ` +
+   105→    `Quedo atento a su respuesta. Muchas gracias.`;
+   106→
+   107→  const base = '51987654321'; // teléfono por defecto si no hay
+   108→  const telefonoLimpio = telefono.replace(/[^0-9]/g, '') || base;
+   109→
+   110→  return `https://wa.me/${telefonoLimpio}?text=${encodeURIComponent(mensaje)}`;
+   111→}
+   112→
+   113→function formatCurrency(value: number): string {
+   114→  return new Intl.NumberFormat('es-PE', {
+   115→    style: 'currency',
+   116→    currency: 'PEN',
+   117→    minimumFractionDigits: 2,
+   118→  }).format(value);
+   119→}
+   120→
+   121→function getStockPercentage(actual: number, minimo: number): number {
+   122→  if (actual === 0) return 0;
+   123→  // Mostramos el porcentaje relativo al mínimo (100% = en el mínimo, <100% = debajo)
+   124→  return Math.round((actual / minimo) * 100);
+   125→}
+   126→
+   127→// ─── Componentes ─────────────────────────────────────────────────
+   128→
+   129→function KpiCard({
+   130→  title,
+   131→  value,
+   132→  description,
+   133→  icon: Icon,
+   134→  color,
+   135→  delay,
+   136→}: {
+   137→  title: string;
+   138→  value: number | string;
+   139→  description: string;
+   140→  icon: React.ElementType;
+   141→  color: 'emerald' | 'amber' | 'rose';
+   142→  delay: number;
+   143→}) {
+   144→  const colorMap = {
+   145→    emerald: {
+   146→      bg: 'bg-emerald-50 dark:bg-emerald-950/40',
+   147→      border: 'border-emerald-200 dark:border-emerald-800',
+   148→      iconBg: 'bg-emerald-100 dark:bg-emerald-900/60',
+   149→      iconColor: 'text-emerald-600 dark:text-emerald-400',
+   150→      valueColor: 'text-emerald-700 dark:text-emerald-300',
+   151→    },
+   152→    amber: {
+   153→      bg: 'bg-amber-50 dark:bg-amber-950/40',
+   154→      border: 'border-amber-200 dark:border-amber-800',
+   155→      iconBg: 'bg-amber-100 dark:bg-amber-900/60',
+   156→      iconColor: 'text-amber-600 dark:text-amber-400',
+   157→      valueColor: 'text-amber-700 dark:text-amber-300',
+   158→    },
+   159→    rose: {
+   160→      bg: 'bg-rose-50 dark:bg-rose-950/40',
+   161→      border: 'border-rose-200 dark:border-rose-800',
+   162→      iconBg: 'bg-rose-100 dark:bg-rose-900/60',
+   163→      iconColor: 'text-rose-600 dark:text-rose-400',
+   164→      valueColor: 'text-rose-700 dark:text-rose-300',
+   165→    },
+   166→  };
+   167→
+   168→  const c = colorMap[color];
+   169→
+   170→  return (
+   171→    <motion.div
+   172→      initial={{ opacity: 0, y: 20 }}
+   173→      animate={{ opacity: 1, y: 0 }}
+   174→      transition={{ duration: 0.5, delay, ease: 'easeOut' }}
+   175→    >
+   176→      <Card className={`${c.bg} ${c.border} border-2 shadow-sm hover:shadow-md transition-shadow duration-300`}>
+   177→        <CardHeader className="flex flex-row items-center justify-between pb-2">
+   178→          <CardTitle className="text-sm font-semibold text-muted-foreground tracking-wide uppercase">
+   179→            {title}
+   180→          </CardTitle>
+   181→          <div className={`${c.iconBg} p-2.5 rounded-xl`}>
+   182→            <Icon className={`h-5 w-5 ${c.iconColor}`} />
+   183→          </div>
+   184→        </CardHeader>
+   185→        <CardContent>
+   186→          <motion.p
+   187→            className={`text-4xl font-bold ${c.valueColor} tabular-nums`}
+   188→            initial={{ scale: 0.5, opacity: 0 }}
+   189→            animate={{ scale: 1, opacity: 1 }}
+   190→            transition={{ duration: 0.6, delay: delay + 0.2, type: 'spring', stiffness: 150 }}
+   191→          >
+   192→            {value}
+   193→          </motion.p>
+   194→          <p className="text-xs text-muted-foreground mt-1.5">{description}</p>
+   195→        </CardContent>
+   196→      </Card>
+   197→    </motion.div>
+   198→  );
+   199→}
+   200→
+   201→function KpiSkeleton() {
+   202→  return (
+   203→    <Card>
+   204→      <CardHeader className="flex flex-row items-center justify-between pb-2">
+   205→        <Skeleton className="h-4 w-32" />
+   206→        <Skeleton className="h-10 w-10 rounded-xl" />
+   207→      </CardHeader>
+   208→      <CardContent>
+   209→        <Skeleton className="h-10 w-20 mb-2" />
+   210→        <Skeleton className="h-3 w-40" />
+   211→      </CardContent>
+   212→    </Card>
+   213→  );
+   214→}
+   215→
+   216→function AlertaItem({
+   217→  alerta,
+   218→  nombreTienda,
+   219→  index,
+   220→}: {
+   221→  alerta: AlertaProducto;
+   222→  nombreTienda: string;
+   223→  index: number;
+   224→}) {
+   225→  const isAgotado = alerta.estado === 'AGOTADO';
+   226→  const stockPct = getStockPercentage(alerta.stockActual, alerta.stockMinimo);
+   227→
+   228→  const whatsappUrl = buildWhatsAppUrl(
+   229→    alerta.proveedor.telefono,
+   230→    alerta.proveedor.contacto,
+   231→    nombreTienda,
+   232→    alerta.nombre,
+   233→    alerta.stockActual
+   234→  );
+   235→
+   236→  const handleWhatsAppClick = () => {
+   237→    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+   238→  };
+   239→
+   240→  return (
+   241→    <motion.div
+   242→      initial={{ opacity: 0, x: -20 }}
+   243→      animate={{ opacity: 1, x: 0 }}
+   244→      transition={{ duration: 0.4, delay: index * 0.06, ease: 'easeOut' }}
+   245→    >
+   246→      <Card
+   247→        className={`mb-3 border transition-all duration-200 hover:shadow-md ${
+   248→          isAgotado
+   249→            ? 'border-rose-300 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/30'
+   250→            : 'border-amber-300 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/30'
+   251→        }`}
+   252→      >
+   253→        <CardContent className="p-4">
+   254→          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+   255→            {/* Indicador de estado + Info del producto */}
+   256→            <div className="flex items-start gap-3 flex-1 min-w-0">
+   257→              <div
+   258→                className={`mt-0.5 flex-shrink-0 rounded-full p-1 ${
+   259→                  isAgotado
+   260→                    ? 'bg-rose-100 dark:bg-rose-900/60'
+   261→                    : 'bg-amber-100 dark:bg-amber-900/60'
+   262→                }`}
+   263→              >
+   264→                {isAgotado ? (
+   265→                  <X className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+   266→                ) : (
+   267→                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+   268→                )}
+   269→              </div>
+   270→
+   271→              <div className="flex-1 min-w-0">
+   272→                <div className="flex items-center gap-2 flex-wrap">
+   273→                  <h4 className="font-semibold text-sm truncate max-w-[280px]">
+   274→                    {alerta.nombre}
+   275→                  </h4>
+   276→                  <Badge
+   277→                    variant={isAgotado ? 'destructive' : 'secondary'}
+   278→                    className={`text-[10px] font-bold px-2 py-0.5 ${
+   279→                      !isAgotado
+   280→                        ? 'bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/60 dark:text-amber-300 dark:border-amber-700'
+   281→                        : ''
+   282→                    }`}
+   283→                  >
+   284→                    {isAgotado ? 'AGOTADO' : 'POR AGOTARSE'}
+   285→                  </Badge>
+   286→                  {alerta.categoria && (
+   287→                    <Badge variant="outline" className="text-[10px] px-2 py-0">
+   288→                      {alerta.categoria}
+   289→                    </Badge>
+   290→                  )}
+   291→                </div>
+   292→
+   293→                {/* Barra de stock */}
+   294→                <div className="mt-2 space-y-1">
+   295→                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+   296→                    <span>
+   297→                      Stock:{' '}
+   298→                      <span
+   299→                        className={`font-bold ${
+   300→                          isAgotado
+   301→                            ? 'text-rose-600 dark:text-rose-400'
+   302→                            : 'text-amber-600 dark:text-amber-400'
+   303→                        }`}
+   304→                      >
+   305→                        {alerta.stockActual}
+   306→                      </span>{' '}
+   307→                      / Mín: {alerta.stockMinimo}
+   308→                    </span>
+   309→                    <span>{formatCurrency(alerta.precio)}</span>
+   310→                  </div>
+   311→                  <Progress
+   312→                    value={Math.min(stockPct, 100)}
+   313→                    className={`h-2 ${
+   314→                      isAgotado
+   315→                        ? '[&>div]:bg-rose-500'
+   316→                        : stockPct < 50
+   317→                          ? '[&>div]:bg-amber-500'
+   318→                          : '[&>div]:bg-yellow-500'
+   319→                    }`}
+   320→                  />
+   321→                </div>
+   322→
+   323→                {/* Info del proveedor */}
+   324→                <div className="flex items-center gap-1.5 mt-2 text-xs text-muted-foreground">
+   325→                  <Users className="h-3 w-3" />
+   326→                  <span className="font-medium">{alerta.proveedor.contacto}</span>
+   327→                  <span className="text-border">·</span>
+   328→                  <span className="truncate">{alerta.proveedor.empresa}</span>
+   329→                </div>
+   330→              </div>
+   331→            </div>
+   332→
+   333→            {/* Botón WhatsApp */}
+   334→            <div className="flex-shrink-0 flex items-center gap-2 sm:flex-col sm:items-end">
+   335→              <TooltipProvider>
+   336→                <Tooltip>
+   337→                  <TooltipTrigger asChild>
+   338→                    <Button
+   339→                      onClick={handleWhatsAppClick}
+   340→                      className="bg-[#25D366] hover:bg-[#1ebe57] text-white shadow-md hover:shadow-lg transition-all duration-200 hover:scale-105 active:scale-95 gap-2 w-full sm:w-auto"
+   341→                      size="sm"
+   342→                    >
+   343→                      <svg
+   344→                        viewBox="0 0 24 24"
+   345→                        className="h-4 w-4 fill-current"
+   346→                        xmlns="http://www.w3.org/2000/svg"
+   347→                      >
+   348→                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+   349→                      </svg>
+   350→                      <span className="hidden sm:inline">Pedir por WhatsApp</span>
+   351→                    </Button>
+   352→                  </TooltipTrigger>
+   353→                  <TooltipContent side="left" className="max-w-xs">
+   354→                    <p className="text-xs">
+   355→                      Enviar pedido a <strong>{alerta.proveedor.contacto}</strong>{' '}
+   356→                      ({alerta.proveedor.telefono})
+   357→                    </p>
+   358→                  </TooltipContent>
+   359→                </Tooltip>
+   360→              </TooltipProvider>
+   361→
+   362→              {/* Diálogo de vista previa del mensaje */}
+   363→              <WhatsAppPreviewDialog
+   364→                alerta={alerta}
+   365→                nombreTienda={nombreTienda}
+   366→                whatsappUrl={whatsappUrl}
+   367→              />
+   368→            </div>
+   369→          </div>
+   370→        </CardContent>
+   371→      </Card>
+   372→    </motion.div>
+   373→  );
+   374→}
+   375→
+   376→function WhatsAppPreviewDialog({
+   377→  alerta,
+   378→  nombreTienda,
+   379→  whatsappUrl,
+   380→}: {
+   381→  alerta: AlertaProducto;
+   382→  nombreTienda: string;
+   383→  whatsappUrl: string;
+   384→}) {
+   385→  const mensajePreview =
+   386→    `Hola ${alerta.proveedor.contacto}, le saluda la Tienda de ${nombreTienda}. ` +
+   387→    `Necesito realizar un pedido urgente del producto: ${alerta.nombre} ` +
+   388→    `debido a que nos encontramos con stock bajo (${alerta.stockActual} unidades disponibles). ` +
+   389→    `Quedo atento a su respuesta. Muchas gracias.`;
+   390→
+   391→  return (
+   392→    <Dialog>
+   393→      <DialogTrigger asChild>
+   394→        <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-foreground gap-1 px-2">
+   395→          <MessageCircle className="h-3 w-3" />
+   396→          <span className="hidden sm:inline">Vista previa</span>
+   397→        </Button>
+   398→      </DialogTrigger>
+   399→      <DialogContent className="sm:max-w-lg">
+   400→        <DialogHeader>
+   401→          <DialogTitle className="flex items-center gap-2">
+   402→            <div className="bg-[#25D366] p-1.5 rounded-lg">
+   403→              <svg
+   404→                viewBox="0 0 24 24"
+   405→                className="h-4 w-4 fill-white"
+   406→                xmlns="http://www.w3.org/2000/svg"
+   407→              >
+   408→                <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+   409→              </svg>
+   410→            </div>
+   411→            Vista previa del mensaje
+   412→          </DialogTitle>
+   413→          <DialogDescription>
+   414→            Mensaje que se enviará a <strong>{alerta.proveedor.contacto}</strong> ({alerta.proveedor.telefono})
+   415→          </DialogDescription>
+   416→        </DialogHeader>
+   417→
+   418→        {/* Simulación de burbuja de chat WhatsApp */}
+   419→        <div className="bg-[#e5ddd5] dark:bg-[#1a1a1a] rounded-xl p-4 space-y-2">
+   420→          <div className="flex justify-end">
+   421→            <div className="bg-[#dcf8c6] dark:bg-[#054640] rounded-xl rounded-tr-none px-4 py-3 max-w-[90%] shadow-sm">
+   422→              <p className="text-sm text-gray-800 dark:text-gray-100 whitespace-pre-line leading-relaxed">
+   423→                {mensajePreview}
+   424→              </p>
+   425→              <div className="flex items-center justify-end gap-1 mt-1.5">
+   426→                <span className="text-[10px] text-gray-500 dark:text-gray-400">
+   427→                  {new Date().toLocaleTimeString('es-PE', {
+   428→                    hour: '2-digit',
+   429→                    minute: '2-digit',
+   430→                  })}
+   431→                </span>
+   432→                <svg
+   433→                  className="h-3.5 w-3.5 text-blue-500"
+   434→                  viewBox="0 0 24 24"
+   435→                  fill="currentColor"
+   436→                >
+   437→                  <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z" />
+   438→                </svg>
+   439→              </div>
+   440→            </div>
+   441→          </div>
+   442→        </div>
+   443→
+   444→        {/* Info del envío */}
+   445→        <div className="bg-muted/50 rounded-lg p-3 space-y-1.5">
+   446→          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   447→            <Phone className="h-3 w-3" />
+   448→            <span>
+   449→              <strong className="text-foreground">Destinatario:</strong>{' '}
+   450→              {alerta.proveedor.contacto} ({alerta.proveedor.telefono})
+   451→            </span>
+   452→          </div>
+   453→          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   454→            <Store className="h-3 w-3" />
+   455→            <span>
+   456→              <strong className="text-foreground">Tienda:</strong> {nombreTienda}
+   457→            </span>
+   458→          </div>
+   459→          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   460→            <ShoppingCart className="h-3 w-3" />
+   461→            <span>
+   462→              <strong className="text-foreground">Producto:</strong> {alerta.nombre}
+   463→            </span>
+   464→          </div>
+   465→        </div>
+   466→
+   467→        <DialogFooter className="flex-col sm:flex-row gap-2">
+   468→          <Button
+   469→            variant="outline"
+   470→            className="w-full sm:w-auto"
+   471→            onClick={() => navigator.clipboard.writeText(mensajePreview)}
+   472→          >
+   473→            Copiar mensaje
+   474→          </Button>
+   475→          <Button
+   476→            className="w-full sm:w-auto bg-[#25D366] hover:bg-[#1ebe57] text-white gap-2"
+   477→            onClick={() => window.open(whatsappUrl, '_blank', 'noopener,noreferrer')}
+   478→          >
+   479→            <svg
+   480→              viewBox="0 0 24 24"
+   481→              className="h-4 w-4 fill-current"
+   482→              xmlns="http://www.w3.org/2000/svg"
+   483→            >
+   484→              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+   485→            </svg>
+   486→            Abrir WhatsApp
+   487→          </Button>
+   488→        </DialogFooter>
+   489→      </DialogContent>
+   490→    </Dialog>
+   491→  );
+   492→}
+   493→
+   494→// ─── Página Principal ────────────────────────────────────────────
+   495→
+   496→export default function DashboardPage() {
+   497→  const [data, setData] = useState<DashboardData | null>(null);
+   498→  const [loading, setLoading] = useState(true);
+   499→  const [error, setError] = useState<string | null>(null);
+   500→
+   501→  const fetchDashboard = useCallback(async () => {
+   502→    setLoading(true);
+   503→    setError(null);
+   504→    try {
+   505→      const res = await fetch('/api/dashboard');
+   506→      if (!res.ok) throw new Error('Error al cargar los datos');
+   507→      const json = await res.json();
+   508→      setData(json);
+   509→    } catch (err) {
+   510→      setError('No se pudieron cargar los datos del dashboard. Intente nuevamente.');
+   511→      console.error(err);
+   512→    } finally {
+   513→      setLoading(false);
+   514→    }
+   515→  }, []);
+   516→
+   517→  useEffect(() => {
+   518→    fetchDashboard();
+   519→  }, [fetchDashboard]);
+   520→
+   521→  const agotados = data?.alertas.filter((a) => a.estado === 'AGOTADO') ?? [];
+   522→  const porAgotarse = data?.alertas.filter((a) => a.estado === 'POR_AGOTARSE') ?? [];
+   523→
+   524→  return (
+   525→    <div className="min-h-screen flex flex-col bg-gradient-to-br from-gray-50 via-white to-emerald-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-emerald-950/20">
+   526→      {/* Header */}
+   527→      <header className="sticky top-0 z-50 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border-b border-border">
+   528→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   529→          <div className="flex items-center justify-between h-16">
+   530→            <div className="flex items-center gap-3">
+   531→              <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-2 rounded-xl shadow-lg shadow-emerald-500/20">
+   532→                <Store className="h-5 w-5 text-white" />
+   533→              </div>
+   534→              <div>
+   535→                <h1 className="text-lg font-bold tracking-tight">
+   536→                  {data?.tienda.nombre ?? 'Cargando...'}
+   537→                </h1>
+   538→                <p className="text-xs text-muted-foreground hidden sm:block">
+   539→                  Panel de Control de Inventario
+   540→                </p>
+   541→              </div>
+   542→            </div>
+   543→            <div className="flex items-center gap-2">
+   544→              <Button
+   545→                variant="ghost"
+   546→                size="icon"
+   547→                onClick={fetchDashboard}
+   548→                disabled={loading}
+   549→                className="h-9 w-9"
+   550→              >
+   551→                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+   552→                <span className="sr-only">Actualizar</span>
+   553→              </Button>
+   554→              <Badge variant="outline" className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300">
+   555→                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+   556→                En línea
+   557→              </Badge>
+   558→            </div>
+   559→          </div>
+   560→        </div>
+   561→      </header>
+   562→
+   563→      {/* Main Content */}
+   564→      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+   565→        {/* KPIs */}
+   566→        <section aria-label="Indicadores clave de rendimiento">
+   567→          {loading ? (
+   568→            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+   569→              <KpiSkeleton />
+   570→              <KpiSkeleton />
+   571→              <KpiSkeleton />
+   572→            </div>
+   573→          ) : error ? (
+   574→            <div className="flex flex-col items-center justify-center py-12 text-center">
+   575→              <CircleAlert className="h-12 w-12 text-muted-foreground mb-4" />
+   576→              <p className="text-lg font-semibold">Error al cargar</p>
+   577→              <p className="text-sm text-muted-foreground mb-4">{error}</p>
+   578→              <Button onClick={fetchDashboard} variant="outline" className="gap-2">
+   579→                <RefreshCw className="h-4 w-4" />
+   580→                Reintentar
+   581→              </Button>
+   582→            </div>
+   583→          ) : (
+   584→            <>
+   585→              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+   586→                <KpiCard
+   587→                  title="Total Productos"
+   588→                  value={data!.kpis.totalProductos}
+   589→                  description="Productos únicos registrados en la tienda"
+   590→                  icon={Package}
+   591→                  color="emerald"
+   592→                  delay={0}
+   593→                />
+   594→                <KpiCard
+   595→                  title="Proveedores Aliados"
+   596→                  value={data!.kpis.totalProveedores}
+   597→                  description="Distribuidores activos asociados"
+   598→                  icon={Users}
+   599→                  color="emerald"
+   600→                  delay={0.1}
+   601→                />
+   602→                <KpiCard
+   603→                  title="Alertas Críticas"
+   604→                  value={data!.kpis.alertasCriticas}
+   605→                  description="Productos con stock bajo o agotado"
+   606→                  icon={AlertTriangle}
+   607→                  color={data!.kpis.alertasCriticas > 0 ? 'rose' : 'amber'}
+   608→                  delay={0.2}
+   609→                />
+   610→              </div>
+   611→
+   612→              {/* Resumen rápido debajo de KPIs */}
+   613→              {data!.kpis.alertasCriticas > 0 && (
+   614→                <motion.div
+   615→                  initial={{ opacity: 0, y: 10 }}
+   616→                  animate={{ opacity: 1, y: 0 }}
+   617→                  transition={{ delay: 0.5 }}
+   618→                  className="mt-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl p-3 flex items-center gap-3"
+   619→                >
+   620→                  <div className="bg-rose-100 dark:bg-rose-900/60 p-2 rounded-lg flex-shrink-0">
+   621→                    <TrendingDown className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+   622→                  </div>
+   623→                  <p className="text-sm text-rose-700 dark:text-rose-300">
+   624→                    <strong>{agotados.length} producto{agotados.length !== 1 ? 's' : ''} agotado{agotados.length !== 1 ? 's' : ''}</strong> y{' '}
+   625→                    <strong>{porAgotarse.length} por agotarse</strong>. 
+   626→                    Usa el botón de WhatsApp para hacer pedidos directamente a tus proveedores.
+   627→                  </p>
+   628→                </motion.div>
+   629→              )}
+   630→            </>
+   631→          )}
+   632→        </section>
+   633→
+   634→        {/* Sección de Alertas Críticas */}
+   635→        <section aria-label="Alertas críticas de inventario" className="mt-8">
+   636→          <div className="flex items-center justify-between mb-4">
+   637→            <div className="flex items-center gap-2">
+   638→              <AlertTriangle className="h-5 w-5 text-amber-500" />
+   639→              <h2 className="text-xl font-bold tracking-tight">Alertas Críticas</h2>
+   640→              {data && (
+   641→                <Badge variant="destructive" className="ml-1 tabular-nums">
+   642→                  {data.alertas.length}
+   643→                </Badge>
+   644→              )}
+   645→            </div>
+   646→            {data && data.alertas.length > 0 && (
+   647→              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   648→                <div className="flex items-center gap-1">
+   649→                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+   650→                  <span>Agotados ({agotados.length})</span>
+   651→                </div>
+   652→                <Separator orientation="vertical" className="h-3" />
+   653→                <div className="flex items-center gap-1">
+   654→                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+   655→                  <span>Por agotarse ({porAgotarse.length})</span>
+   656→                </div>
+   657→              </div>
+   658→            )}
+   659→          </div>
+   660→
+   661→          {loading ? (
+   662→            <div className="space-y-3">
+   663→              {[1, 2, 3].map((i) => (
+   664→                <Card key={i}>
+   665→                  <CardContent className="p-4">
+   666→                    <div className="flex items-center gap-3">
+   667→                      <Skeleton className="h-8 w-8 rounded-full" />
+   668→                      <div className="flex-1 space-y-2">
+   669→                        <Skeleton className="h-4 w-64" />
+   670→                        <Skeleton className="h-3 w-48" />
+   671→                        <Skeleton className="h-2 w-full" />
+   672→                      </div>
+   673→                      <Skeleton className="h-9 w-40" />
+   674→                    </div>
+   675→                  </CardContent>
+   676→                </Card>
+   677→              ))}
+   678→            </div>
+   679→          ) : data && data.alertas.length > 0 ? (
+   680→            <ScrollArea className="max-h-[600px]">
+   681→              <div className="pr-4">
+   682→                <AnimatePresence>
+   683→                  {data.alertas.map((alerta, idx) => (
+   684→                    <AlertaItem
+   685→                      key={alerta.id}
+   686→                      alerta={alerta}
+   687→                      nombreTienda={data.tienda.nombre}
+   688→                      index={idx}
+   689→                    />
+   690→                  ))}
+   691→                </AnimatePresence>
+   692→              </div>
+   693→            </ScrollArea>
+   694→          ) : (
+   695→            !error && (
+   696→              <motion.div
+   697→                initial={{ opacity: 0 }}
+   698→                animate={{ opacity: 1 }}
+   699→                className="text-center py-16"
+   700→              >
+   701→                <div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-full p-4 w-fit mx-auto mb-4">
+   702→                  <Package className="h-8 w-8 text-emerald-500" />
+   703→                </div>
+   704→                <h3 className="text-lg font-semibold mb-1">Todo en orden</h3>
+   705→                <p className="text-sm text-muted-foreground max-w-sm mx-auto">
+   706→                  No hay alertas críticas en este momento. Todos los productos tienen stock suficiente.
+   707→                </p>
+   708→              </motion.div>
+   709→            )
+   710→          )}
+   711→        </section>
+   712→
+   713→        {/* Nota informativa */}
+   714→        {data && data.alertas.length > 0 && (
+   715→          <motion.section
+   716→            initial={{ opacity: 0 }}
+   717→            animate={{ opacity: 1 }}
+   718→            transition={{ delay: 0.8 }}
+   719→            className="mt-8 mb-4"
+   720→            aria-label="Información sobre la integración WhatsApp"
+   721→          >
+   722→            <Card className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800">
+   723→              <CardContent className="p-5">
+   724→                <div className="flex items-start gap-3">
+   725→                  <div className="bg-[#25D366] p-2 rounded-xl flex-shrink-0">
+   726→                    <svg
+   727→                      viewBox="0 0 24 24"
+   728→                      className="h-5 w-5 fill-white"
+   729→                      xmlns="http://www.w3.org/2000/svg"
+   730→                    >
+   731→                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+   732→                    </svg>
+   733→                  </div>
+   734→                  <div>
+   735→                    <h4 className="font-semibold text-sm text-emerald-800 dark:text-emerald-200 mb-1">
+   736→                      Pedidos Automatizados con WhatsApp
+   737→                    </h4>
+   738→                    <p className="text-xs text-emerald-700/80 dark:text-emerald-300/80 leading-relaxed">
+   739→                      Haz clic en el botón verde junto a cada producto para enviar automáticamente un 
+   740→                      mensaje de pedido al proveedor. El mensaje incluye el nombre del producto, 
+   741→                      el stock actual y un saludo personalizado. También puedes previsualizar el 
+   742→                      mensaje antes de enviarlo.
+   743→                    </p>
+   744→                  </div>
+   745→                </div>
+   746→              </CardContent>
+   747→            </Card>
+   748→          </motion.section>
+   749→        )}
+   750→      </main>
+   751→
+   752→      {/* Footer */}
+   753→      <footer className="border-t border-border bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm mt-auto">
+   754→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+   755→          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
+   756→            <div className="flex items-center gap-1.5">
+   757→              <Store className="h-3.5 w-3.5" />
+   758→              <span>
+   759→                {data?.tienda.nombre ?? 'Inventario'} — Sistema de Gestión de Inventario
+   760→              </span>
+   761→            </div>
+   762→            <div className="flex items-center gap-1.5">
+   763→              <span>Actualizado: {new Date().toLocaleDateString('es-PE', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+   764→            </div>
+   765→          </div>
+   766→        </div>
+   767→      </footer>
+   768→    </div>
+   769→  );
+   770→}
