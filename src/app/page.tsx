@@ -104,7 +104,7 @@ const ESTADO_BADGE = {
 
 // ─── Reusable: Inline Stock Editor ───────────────────────────────
 
-function StockEditor({ value, onSave }: { value: number; onSave: (v: number) => void }) {
+function StockEditor({ value, minimo, onSave }: { value: number; minimo: number; onSave: (v: number) => void }) {
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState(String(value));
   const [saving, setSaving] = useState(false);
@@ -128,7 +128,7 @@ function StockEditor({ value, onSave }: { value: number; onSave: (v: number) => 
 
   return <button onClick={() => { setVal(String(value)); setEditing(true); }} className="group cursor-pointer inline-flex flex-col items-center gap-0.5">
     <span className="font-bold tabular-nums">{value}</span>
-    <Progress value={Math.min(stockPct(value, 0), 100)} className="h-1 w-14" />
+    <Progress value={minimo > 0 ? Math.min(stockPct(value, minimo), 100) : (value > 0 ? 100 : 0)} className="h-1 w-14" />
     <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
   </button>;
 }
@@ -468,7 +468,7 @@ export default function DashboardPage() {
                                     {a.categoria && <Badge variant="outline" className="text-[10px] px-1.5 py-0">{a.categoria}</Badge>}
                                   </div>
                                   <div className="mt-1.5">
-                                    <StockEditor value={a.stockActual} onSave={(v) => updateStock(a.id, v)} />
+                                    <StockEditor value={a.stockActual} minimo={a.stockMinimo} onSave={(v) => updateStock(a.id, v)} />
                                     <p className="text-[10px] text-muted-foreground">mín: {a.stockMinimo} · {fmt(a.precio)}</p>
                                   </div>
                                   <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground"><Users className="h-3 w-3" />{a.proveedor.contacto} · {a.proveedor.empresa}</div>
@@ -518,7 +518,7 @@ export default function DashboardPage() {
                           <tr key={p.id} className="border-t hover:bg-muted/30 transition-colors">
                             <td className="p-2.5"><div><p className="font-medium truncate max-w-[180px]">{p.nombre}</p>{p.codigoBarras && <p className="text-[10px] text-muted-foreground">{p.codigoBarras}</p>}</div></td>
                             <td className="p-2.5 hidden sm:table-cell">{p.categoria ? <Badge variant="outline" className="text-[10px]">{p.categoria}</Badge> : '—'}</td>
-                            <td className="p-2.5 text-center"><StockEditor value={p.stockActual} onSave={(v) => updateStock(p.id, v)} /></td>
+                            <td className="p-2.5 text-center"><StockEditor value={p.stockActual} minimo={p.stockMinimo} onSave={(v) => updateStock(p.id, v)} /></td>
                             <td className="p-2.5 text-right tabular-nums hidden md:table-cell">{fmt(p.precioCompra)}</td>
                             <td className="p-2.5 text-right tabular-nums hidden md:table-cell">{fmt(p.precioVenta)}</td>
                             <td className="p-2.5 text-center"><Badge variant={eb.variant} className={`text-[10px] font-bold ${eb.cls}`}>{eb.label}</Badge></td>

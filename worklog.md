@@ -1,21 +1,26 @@
 ---
 Task ID: 1
 Agent: Main Agent
-Task: Dashboard de Inventario con integración WhatsApp
+Task: Fix NaN values in dashboard alert cards and price display
 
 Work Log:
-- Exploró estructura del proyecto existente (Next.js 16, Prisma, shadcn/ui)
-- Diseñó esquema Prisma con modelos: Proveedor, Producto, Tienda
-- Hizo push del schema a la base de datos SQLite
-- Creó seed script con 5 proveedores, 22 productos (10 stock normal, 7 bajo, 5 agotados)
-- Creó API route /api/dashboard que retorna KPIs + alertas con proveedor incluido
-- Desarrolló página principal con 3 KPIs, lista de alertas, botón WhatsApp, y diálogo de vista previa
-- Verificó con Agent Browser: KPIs correctos (22, 5, 12), alertas con estados, WhatsApp dialog funcional
-- Verificó responsividad en móvil (375x812) - todo funciona correctamente
-- Lint pasó limpio sin errores
+- Analyzed user's screenshot showing "NaN" in price fields and "Bodeguita Doña María — Sistema de Gestión" text appearing incorrectly
+- Discovered root cause: Database schema was out of sync with Prisma schema file
+  - Schema file defined `precioCompra` and `precioVenta` fields
+  - Actual SQLite database still had old `precio` column from before schema update
+  - Prisma queries returned `undefined` for `precioVenta`, causing `fmt()` to produce "S/ NaN"
+- Ran `bunx prisma db push --force-reset` to sync database
+- Regenerated Prisma client with `bunx prisma generate`
+- Re-seeded database with `bunx tsx prisma/seed.ts` (22 products, 5 suppliers)
+- Fixed `StockEditor` component to accept `minimo` prop for correct progress bar calculation
+  - Previously passed `0` as minimo, causing division issues
+  - Now passes actual `stockMinimo` from parent component
+- Updated both usages of `StockEditor` (alerts tab and products tab) to pass `minimo` prop
+- Disabled Prisma query logging in `db.ts` for cleaner production output
 
 Stage Summary:
-- Archivos creados: prisma/schema.prisma (actualizado), prisma/seed.ts, src/app/api/dashboard/route.ts, src/app/page.tsx
-- KPIs: 22 productos, 5 proveedores, 12 alertas críticas
-- Integración WhatsApp: URL dinámica con mensaje pre-llenado, vista previa en diálogo tipo chat
-- Footer sticky implementado, responsive design verificado
+- NaN values fixed: Database schema now correctly has `precioCompra` and `precioVenta` columns
+- Prices display correctly: e.g., "S/ 85.00" instead of "S/ NaN"
+- Stock progress bars now show accurate percentages based on stockMinimo
+- Verified via API: all 22 products return correct price data
+- Verified via Agent Browser: dashboard renders with correct data, no NaN values

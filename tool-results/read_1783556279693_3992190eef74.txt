@@ -1,0 +1,625 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Package, Users, AlertTriangle, Phone, MessageCircle, Store,
+     7→  TrendingDown, ShoppingCart, RefreshCw, CircleAlert, X, Search,
+     8→  Filter, CheckCircle2, Pencil, Send, LayoutGrid, BarChart3,
+     9→  ClipboardCheck, Plus, Trash2, UserPlus, DollarSign, Tag,
+    10→  AlertCircle,
+    11→} from 'lucide-react';
+    12→import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+    13→import { Badge } from '@/components/ui/badge';
+    14→import { Button } from '@/components/ui/button';
+    15→import { Skeleton } from '@/components/ui/skeleton';
+    16→import { Separator } from '@/components/ui/separator';
+    17→import { ScrollArea } from '@/components/ui/scroll-area';
+    18→import { Input } from '@/components/ui/input';
+    19→import { Label } from '@/components/ui/label';
+    20→import {
+    21→  Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+    22→} from '@/components/ui/tooltip';
+    23→import {
+    24→  Dialog, DialogContent, DialogDescription, DialogFooter,
+    25→  DialogHeader, DialogTitle, DialogTrigger,
+    26→} from '@/components/ui/dialog';
+    27→import { Progress } from '@/components/ui/progress';
+    28→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    29→import {
+    30→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+    31→} from '@/components/ui/select';
+    32→import {
+    33→  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+    34→  Tooltip as RechartsTooltip, ResponsiveContainer, Cell,
+    35→  PieChart, Pie, Legend,
+    36→} from 'recharts';
+    37→import { toast } from 'sonner';
+    38→
+    39→// ─── Types ───────────────────────────────────────────────────────
+    40→
+    41→interface ProveedorInfo {
+    42→  id?: string; nombre: string; contacto: string; telefono: string; empresa: string;
+    43→}
+    44→
+    45→interface ProductoBase {
+    46→  id: string; nombre: string; codigoBarras?: string | null;
+    47→  stockActual: number; stockMinimo: number;
+    48→  precioCompra: number; precioVenta: number;
+    49→  categoria: string | null;
+    50→  estado: 'AGOTADO' | 'POR_AGOTARSE' | 'NORMAL';
+    51→  proveedor: ProveedorInfo;
+    52→}
+    53→
+    54→interface AlertaProducto extends ProductoBase {
+    55→  estado: 'AGOTADO' | 'POR_AGOTARSE';
+    56→  precio: number;
+    57→}
+    58→
+    59→interface Kpis {
+    60→  totalProductos: number; totalProveedores: number;
+    61→  alertasCriticas: number; productosSaludables: number;
+    62→}
+    63→
+    64→interface DashboardData {
+    65→  kpis: Kpis; alertas: AlertaProducto[];
+    66→  tienda: { nombre: string; propietario: string };
+    67→}
+    68→
+    69→interface ProductosResponse {
+    70→  productos: ProductoBase[]; categorias: string[];
+    71→  statsPorCategoria: { categoria: string; total: number; enRiesgo: number }[];
+    72→  totalFiltrados: number;
+    73→}
+    74→
+    75→interface ProveedorConConteo {
+    76→  id: string; nombre: string; contacto: string; telefono: string;
+    77→  empresa: string; createdAt: string; updatedAt: string;
+    78→  _count: { productos: number };
+    79→}
+    80→
+    81→// ─── Helpers ─────────────────────────────────────────────────────
+    82→
+    83→function buildWhatsAppUrl(telefono: string, contacto: string, tienda: string, producto: string, stockActual: number, stockMinimo: number) {
+    84→  const condicion = stockActual === 0
+    85→    ? 'nos encontramos completamente SIN STOCK'
+    86→    : `nos encontramos con stock bajo (${stockActual} de ${stockMinimo} unidades mínimas)`;
+    87→  const msg = `Hola ${contacto}, le saluda la Tienda de ${tienda}. Necesito realizar un pedido urgente del producto: ${producto} debido a que ${condicion}. Quedo atento a su respuesta. Muchas gracias.`;
+    88→  return `https://wa.me/${telefono.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`;
+    89→}
+    90→
+    91→function fmt(v: number) {
+    92→  return new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', minimumFractionDigits: 2 }).format(v);
+    93→}
+    94→
+    95→function stockPct(actual: number, minimo: number) { return actual === 0 ? 0 : Math.round((actual / minimo) * 100); }
+    96→
+    97→const WA_ICON = <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" xmlns="http://www.w3.org/2000/svg"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" /></svg>;
+    98→
+    99→const ESTADO_BADGE = {
+   100→  AGOTADO: { label: 'AGOTADO', variant: 'destructive' as const, cls: '' },
+   101→  POR_AGOTARSE: { label: 'CRÍTICO', variant: 'secondary' as const, cls: 'bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/60 dark:text-amber-300 dark:border-amber-700' },
+   102→  NORMAL: { label: 'ÓPTIMO', variant: 'outline' as const, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' },
+   103→};
+   104→
+   105→// ─── Reusable: Inline Stock Editor ───────────────────────────────
+   106→
+   107→function StockEditor({ value, onSave }: { value: number; onSave: (v: number) => void }) {
+   108→  const [editing, setEditing] = useState(false);
+   109→  const [val, setVal] = useState(String(value));
+   110→  const [saving, setSaving] = useState(false);
+   111→
+   112→  const save = async () => {
+   113→    const n = parseInt(val, 10);
+   114→    if (isNaN(n) || n < 0) return;
+   115→    setSaving(true);
+   116→    await onSave(n);
+   117→    setSaving(false);
+   118→    setEditing(false);
+   119→  };
+   120→
+   121→  if (editing) {
+   122→    return <div className="flex items-center gap-1">
+   123→      <Input type="number" min={0} value={val} onChange={(e) => setVal(e.target.value)} className="h-7 w-16 text-xs text-center" autoFocus onKeyDown={(e) => e.key === 'Enter' && save()} />
+   124→      <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={save} disabled={saving}><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /></Button>
+   125→      <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => { setEditing(false); setVal(String(value)); }}><X className="h-3.5 w-3.5" /></Button>
+   126→    </div>;
+   127→  }
+   128→
+   129→  return <button onClick={() => { setVal(String(value)); setEditing(true); }} className="group cursor-pointer inline-flex flex-col items-center gap-0.5">
+   130→    <span className="font-bold tabular-nums">{value}</span>
+   131→    <Progress value={Math.min(stockPct(value, 0), 100)} className="h-1 w-14" />
+   132→    <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+   133→  </button>;
+   134→}
+   135→
+   136→// ─── KPI Card ────────────────────────────────────────────────────
+   137→
+   138→function KpiCard({ title, value, description, icon: Icon, color, delay }: {
+   139→  title: string; value: number | string; description: string; icon: React.ElementType;
+   140→  color: 'emerald' | 'amber' | 'rose' | 'sky'; delay: number;
+   141→}) {
+   142→  const m = { emerald: { bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-800', iBg: 'bg-emerald-100 dark:bg-emerald-900/60', iC: 'text-emerald-600 dark:text-emerald-400', vC: 'text-emerald-700 dark:text-emerald-300' }, amber: { bg: 'bg-amber-50 dark:bg-amber-950/40', border: 'border-amber-200 dark:border-amber-800', iBg: 'bg-amber-100 dark:bg-amber-900/60', iC: 'text-amber-600 dark:text-amber-400', vC: 'text-amber-700 dark:text-amber-300' }, rose: { bg: 'bg-rose-50 dark:bg-rose-950/40', border: 'border-rose-200 dark:border-rose-800', iBg: 'bg-rose-100 dark:bg-rose-900/60', iC: 'text-rose-600 dark:text-rose-400', vC: 'text-rose-700 dark:text-rose-300' }, sky: { bg: 'bg-sky-50 dark:bg-sky-950/40', border: 'border-sky-200 dark:border-sky-800', iBg: 'bg-sky-100 dark:bg-sky-900/60', iC: 'text-sky-600 dark:text-sky-400', vC: 'text-sky-700 dark:text-sky-300' } };
+   143→  const c = m[color];
+   144→  return (
+   145→    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay, ease: 'easeOut' }}>
+   146→      <Card className={`${c.bg} ${c.border} border-2 shadow-sm hover:shadow-md transition-shadow`}>
+   147→        <CardHeader className="flex flex-row items-center justify-between pb-2">
+   148→          <CardTitle className="text-xs sm:text-sm font-semibold text-muted-foreground tracking-wide uppercase">{title}</CardTitle>
+   149→          <div className={`${c.iBg} p-2 sm:p-2.5 rounded-xl`}><Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${c.iC}`} /></div>
+   150→        </CardHeader>
+   151→        <CardContent>
+   152→          <motion.p className={`text-3xl sm:text-4xl font-bold ${c.vC} tabular-nums`} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.6, delay: delay + 0.2, type: 'spring', stiffness: 150 }}>{value}</motion.p>
+   153→          <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">{description}</p>
+   154→        </CardContent>
+   155→      </Card>
+   156→    </motion.div>
+   157→  );
+   158→}
+   159→
+   160→// ─── WhatsApp Preview Dialog ─────────────────────────────────────
+   161→
+   162→function WhatsAppPreview({ alerta, nombreTienda }: { alerta: ProductoBase; nombreTienda: string }) {
+   163→  const condRaw = alerta.stockActual === 0 ? 'nos encontramos completamente SIN STOCK' : `nos encontramos con stock bajo (${alerta.stockActual} de ${alerta.stockMinimo} unidades mínimas)`;
+   164→  const msg = `Hola ${alerta.proveedor.contacto}, le saluda la Tienda de ${nombreTienda}. Necesito realizar un pedido urgente del producto: ${alerta.nombre} debido a que ${condRaw}. Quedo atento a su respuesta. Muchas gracias.`;
+   165→  const url = buildWhatsAppUrl(alerta.proveedor.telefono, alerta.proveedor.contacto, nombreTienda, alerta.nombre, alerta.stockActual, alerta.stockMinimo);
+   166→  return (
+   167→    <Dialog>
+   168→      <DialogTrigger asChild><Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-foreground gap-1 px-2"><MessageCircle className="h-3 w-3" /><span className="hidden sm:inline">Vista previa</span></Button></DialogTrigger>
+   169→      <DialogContent className="sm:max-w-lg">
+   170→        <DialogHeader>
+   171→          <DialogTitle className="flex items-center gap-2"><div className="bg-[#25D366] p-1.5 rounded-lg">{WA_ICON}</div>Vista previa del mensaje</DialogTitle>
+   172→          <DialogDescription>Mensaje a <strong>{alerta.proveedor.contacto}</strong> ({alerta.proveedor.telefono})</DialogDescription>
+   173→        </DialogHeader>
+   174→        <div className="bg-[#e5ddd5] dark:bg-[#1a1a1a] rounded-xl p-4"><div className="flex justify-end"><div className="bg-[#dcf8c6] dark:bg-[#054640] rounded-xl rounded-tr-none px-4 py-3 max-w-[90%] shadow-sm"><p className="text-sm text-gray-800 dark:text-gray-100 whitespace-pre-line leading-relaxed">{msg}</p><div className="flex items-center justify-end gap-1 mt-1.5"><span className="text-[10px] text-gray-500 dark:text-gray-400">{new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span><svg className="h-3.5 w-3.5 text-blue-500" viewBox="0 0 24 24" fill="currentColor"><path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z" /></svg></div></div></div></div>
+   175→        <div className="bg-muted/50 rounded-lg p-3 space-y-1 text-xs text-muted-foreground">
+   176→          <div className="flex items-center gap-2"><Phone className="h-3 w-3" /><span><strong className="text-foreground">Para:</strong> {alerta.proveedor.contacto} ({alerta.proveedor.telefono})</span></div>
+   177→          <div className="flex items-center gap-2"><Store className="h-3 w-3" /><span><strong className="text-foreground">Tienda:</strong> {nombreTienda}</span></div>
+   178→        </div>
+   179→        <DialogFooter className="flex-col sm:flex-row gap-2">
+   180→          <Button variant="outline" className="w-full sm:w-auto" onClick={() => navigator.clipboard.writeText(msg)}>Copiar mensaje</Button>
+   181→          <Button className="w-full sm:w-auto bg-[#25D366] hover:bg-[#1ebe57] text-white gap-2" onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>{WA_ICON} Abrir WhatsApp</Button>
+   182→        </DialogFooter>
+   183→      </DialogContent>
+   184→    </Dialog>
+   185→  );
+   186→}
+   187→
+   188→// ─── Formulario Producto ─────────────────────────────────────────
+   189→
+   190→function ProductoFormDialog({ proveedores, onSaved, editData }: {
+   191→  proveedores: ProveedorConConteo[];
+   192→  onSaved: () => void;
+   193→  editData?: ProductoBase;
+   194→}) {
+   195→  const [open, setOpen] = useState(!!editData);
+   196→  const [form, setForm] = useState({
+   197→    nombre: editData?.nombre ?? '', codigoBarras: editData?.codigoBarras ?? '',
+   198→    stockActual: String(editData?.stockActual ?? 0), stockMinimo: String(editData?.stockMinimo ?? 5),
+   199→    precioCompra: String(editData?.precioCompra ?? 0), precioVenta: String(editData?.precioVenta ?? 0),
+   200→    categoria: editData?.categoria ?? '', proveedorId: editData?.proveedor.id ?? '',
+   201→  });
+   202→  const [saving, setSaving] = useState(false);
+   203→
+   204→  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+   205→
+   206→  const submit = async () => {
+   207→    if (!form.nombre.trim() || !form.proveedorId) { toast.error('Nombre y Proveedor son obligatorios'); return; }
+   208→    setSaving(true);
+   209→    try {
+   210→      const body = { nombre: form.nombre, codigoBarras: form.codigoBarras || null, stockActual: Number(form.stockActual), stockMinimo: Number(form.stockMinimo), precioCompra: Number(form.precioCompra), precioVenta: Number(form.precioVenta), categoria: form.categoria || null, proveedorId: form.proveedorId };
+   211→      const url = editData ? `/api/productos/${editData.id}` : '/api/productos';
+   212→      const res = await fetch(url, { method: editData ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+   213→      if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Error'); }
+   214→      toast.success(editData ? 'Producto actualizado' : 'Producto creado');
+   215→      onSaved();
+   216→    } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
+   217→    finally { setSaving(false); }
+   218→  };
+   219→
+   220→  const inputCls = 'h-9 text-sm';
+   221→  const F = ({ label, name, type = 'text', placeholder, prefix }: { label: string; name: string; type?: string; placeholder?: string; prefix?: React.ReactNode }) => (
+   222→    <div className="space-y-1.5">
+   223→      <Label className="text-xs font-medium">{label}</Label>
+   224→      <div className="relative">
+   225→        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">{prefix}</span>}
+   226→        <Input type={type} placeholder={placeholder} value={form[name]} onChange={(e) => set(name, e.target.value)} className={`${inputCls} ${prefix ? 'pl-8' : ''}`} />
+   227→      </div>
+   228→    </div>
+   229→  );
+   230→
+   231→  const content = (
+   232→    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
+   233→      <div className="sm:col-span-2"><F label="Nombre del producto *" name="nombre" placeholder="Ej: Arroz Extra 5kg" /></div>
+   234→      <F label="Código de barras / ID" name="codigoBarras" placeholder="Ej: ARB-001 (opcional)" prefix={<Tag className="h-3.5 w-3.5" />} />
+   235→      <div className="space-y-1.5">
+   236→        <Label className="text-xs font-medium">Proveedor *</Label>
+   237→        <Select value={form.proveedorId} onValueChange={(v) => set('proveedorId', v)}>
+   238→          <SelectTrigger className={inputCls}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+   239→          <SelectContent>{proveedores.map((p) => <SelectItem key={p.id} value={p.id}>{p.empresa}</SelectItem>)}</SelectContent>
+   240→        </Select>
+   241→      </div>
+   242→      <div className="space-y-1.5">
+   243→        <Label className="text-xs font-medium">Categoría</Label>
+   244→        <Input placeholder="Ej: Abarrotes" value={form.categoria} onChange={(e) => set('categoria', e.target.value)} className={inputCls} />
+   245→      </div>
+   246→      <F label="Precio de Compra *" name="precioCompra" type="number" placeholder="0.00" prefix={<DollarSign className="h-3.5 w-3.5" />} />
+   247→      <F label="Precio de Venta *" name="precioVenta" type="number" placeholder="0.00" prefix={<DollarSign className="h-3.5 w-3.5" />} />
+   248→      <F label="Stock Actual *" name="stockActual" type="number" placeholder="0" prefix={<Package className="h-3.5 w-3.5" />} />
+   249→      <F label="Stock Mínimo *" name="stockMinimo" type="number" placeholder="5" prefix={<AlertTriangle className="h-3.5 w-3.5" />} />
+   250→    </div>
+   251→  );
+   252→
+   253→  const close = () => { setOpen(false); onSaved(); };
+   254→
+   255→  return (
+   256→    <Dialog open={open} onOpenChange={(v) => { if (!v) close(); else setOpen(true); }}>
+   257→      {!editData && <DialogTrigger asChild><Button className="gap-1.5"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Agregar Producto</span></Button></DialogTrigger>}
+   258→      <DialogContent className="sm:max-w-lg">
+   259→        <DialogHeader><DialogTitle>{editData ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle><DialogDescription>{editData ? 'Modifica los datos del producto' : 'Registra un producto en el inventario'}</DialogDescription></DialogHeader>
+   260→        {content}
+   261→        <DialogFooter><Button variant="outline" onClick={close}>Cancelar</Button><Button onClick={submit} disabled={saving} className="gap-1">{editData ? <CheckCircle2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{saving ? '...' : editData ? 'Guardar' : 'Crear'}</Button></DialogFooter>
+   262→      </DialogContent>
+   263→    </Dialog>
+   264→  );
+   265→}
+   266→
+   267→// ─── Formulario Proveedor ────────────────────────────────────────
+   268→
+   269→function ProveedorFormDialog({ onSaved, editData }: { onSaved: () => void; editData?: ProveedorConConteo }) {
+   270→  const [open, setOpen] = useState(!!editData);
+   271→  const [form, setForm] = useState({ empresa: editData?.empresa ?? '', contacto: editData?.contacto ?? '', telefono: editData?.telefono ?? '', nombre: editData?.nombre ?? '' });
+   272→  const [saving, setSaving] = useState(false);
+   273→  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+   274→
+   275→  const submit = async () => {
+   276→    if (!form.empresa.trim() || !form.contacto.trim() || !form.telefono.trim()) { toast.error('Empresa, Contacto y Teléfono son obligatorios'); return; }
+   277→    setSaving(true);
+   278→    try {
+   279→      const url = editData ? `/api/proveedores/${editData.id}` : '/api/proveedores';
+   280→      const res = await fetch(url, { method: editData ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+   281→      if (!res.ok) { const e = await res.json(); throw new Error(e.error || 'Error'); }
+   282→      toast.success(editData ? 'Proveedor actualizado' : 'Proveedor registrado');
+   283→      onSaved();
+   284→    } catch (err) { toast.error(err instanceof Error ? err.message : 'Error'); }
+   285→    finally { setSaving(false); }
+   286→  };
+   287→
+   288→  const close = () => { setOpen(false); onSaved(); };
+   289→
+   290→  return (
+   291→    <Dialog open={open} onOpenChange={(v) => { if (!v) close(); else setOpen(true); }}>
+   292→      {!editData && <DialogTrigger asChild><Button className="gap-1.5"><UserPlus className="h-4 w-4" /><span className="hidden sm:inline">Agregar Proveedor</span></Button></DialogTrigger>}
+   293→      <DialogContent>
+   294→        <DialogHeader><DialogTitle>{editData ? 'Editar Proveedor' : 'Nuevo Proveedor'}</DialogTitle>{!editData && <DialogDescription>Registra un distribuidor</DialogDescription>}</DialogHeader>
+   295→        <div className="space-y-3 py-2">
+   296→          <div className="space-y-1.5"><Label className="text-xs font-medium">Razón Social *</Label><Input placeholder="Ej: Alicorp S.A.C." value={form.empresa} onChange={(e) => set('empresa', e.target.value)} /></div>
+   297→          <div className="space-y-1.5"><Label className="text-xs font-medium">Nombre Comercial *</Label><Input placeholder="Ej: Distribuidora San Jorge" value={form.nombre} onChange={(e) => set('nombre', e.target.value)} /></div>
+   298→          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   299→            <div className="space-y-1.5"><Label className="text-xs font-medium">Contacto *</Label><Input placeholder="Ej: Juan Ejecutivo" value={form.contacto} onChange={(e) => set('contacto', e.target.value)} /></div>
+   300→            <div className="space-y-1.5"><Label className="text-xs font-medium">Teléfono WhatsApp *</Label><Input placeholder="Ej: 51999999999" value={form.telefono} onChange={(e) => set('telefono', e.target.value)} /></div>
+   301→          </div>
+   302→        </div>
+   303→        <DialogFooter><Button variant="outline" onClick={close}>Cancelar</Button><Button onClick={submit} disabled={saving} className="gap-1"><CheckCircle2 className="h-4 w-4" />{saving ? '...' : 'Guardar'}</Button></DialogFooter>
+   304→      </DialogContent>
+   305→    </Dialog>
+   306→  );
+   307→}
+   308→
+   309→// ─── Página Principal ────────────────────────────────────────────
+   310→
+   311→export default function DashboardPage() {
+   312→  const [data, setData] = useState<DashboardData | null>(null);
+   313→  const [productosData, setProductosData] = useState<ProductosResponse | null>(null);
+   314→  const [proveedoresData, setProveedoresData] = useState<ProveedorConConteo[]>([]);
+   315→  const [loading, setLoading] = useState(true);
+   316→  const [loadingProductos, setLoadingProductos] = useState(false);
+   317→  const [error, setError] = useState<string | null>(null);
+   318→  const [busqueda, setBusqueda] = useState('');
+   319→  const [filtroCategoria, setFiltroCategoria] = useState('todas');
+   320→  const [filtroEstado, setFiltroEstado] = useState('todos');
+   321→  const [ultimaAct, setUltimaAct] = useState<Date | null>(null);
+   322→  const [activeTab, setActiveTab] = useState('alertas');
+   323→  const [editProducto, setEditProducto] = useState<ProductoBase | null>(null);
+   324→  const [editProveedor, setEditProveedor] = useState<ProveedorConConteo | null>(null);
+   325→
+   326→  const fetchDashboard = useCallback(async () => {
+   327→    setLoading(true); setError(null);
+   328→    try {
+   329→      const res = await fetch('/api/dashboard');
+   330→      if (!res.ok) throw new Error();
+   331→      setData(await res.json());
+   332→      setUltimaAct(new Date());
+   333→    } catch { setError('No se pudieron cargar los datos.'); }
+   334→    finally { setLoading(false); }
+   335→  }, []);
+   336→
+   337→  const fetchProductos = useCallback(async (q = '', cat = '', est = '') => {
+   338→    setLoadingProductos(true);
+   339→    try {
+   340→      const p = new URLSearchParams();
+   341→      if (q) p.set('q', q);
+   342→      if (cat && cat !== 'todas') p.set('categoria', cat);
+   343→      if (est && est !== 'todos') p.set('estado', est);
+   344→      const res = await fetch(`/api/productos?${p}`);
+   345→      if (!res.ok) throw new Error();
+   346→      setProductosData(await res.json());
+   347→    } catch { toast.error('Error al cargar productos'); }
+   348→    finally { setLoadingProductos(false); }
+   349→  }, []);
+   350→
+   351→  const fetchProveedores = useCallback(async () => {
+   352→    try {
+   353→      const res = await fetch('/api/proveedores');
+   354→      if (res.ok) setProveedoresData(await res.json());
+   355→    } catch { /* silent */ }
+   356→  }, []);
+   357→
+   358→  const refreshAll = useCallback(() => {
+   359→    fetchDashboard();
+   360→    fetchProductos(busqueda, filtroCategoria, filtroEstado);
+   361→    fetchProveedores();
+   362→  }, [fetchDashboard, fetchProductos, fetchProveedores, busqueda, filtroCategoria, filtroEstado]);
+   363→
+   364→  useEffect(() => { fetchDashboard(); fetchProveedores(); }, [fetchDashboard, fetchProveedores]);
+   365→  useEffect(() => { fetchProductos(busqueda, filtroCategoria, filtroEstado); }, [busqueda, filtroCategoria, filtroEstado, fetchProductos]);
+   366→
+   367→  const updateStock = async (id: string, val: number) => {
+   368→    const res = await fetch(`/api/productos/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stockActual: val }) });
+   369→    if (res.ok) { toast.success('Stock actualizado'); refreshAll(); }
+   370→    else toast.error('Error al actualizar');
+   371→  };
+   372→
+   373→  const deleteProducto = async (id: string, nombre: string) => {
+   374→    if (!confirm(`¿Eliminar "${nombre}"? Esta acción no se puede deshacer.`)) return;
+   375→    const res = await fetch(`/api/productos/${id}`, { method: 'DELETE' });
+   376→    if (res.ok) { toast.success('Producto eliminado'); refreshAll(); }
+   377→    else toast.error('No se pudo eliminar');
+   378→  };
+   379→
+   380→  const deleteProveedor = async (id: string, nombre: string) => {
+   381→    const res = await fetch(`/api/proveedores/${id}`, { method: 'DELETE' });
+   382→    const json = await res.json().catch(() => ({}));
+   383→    if (res.ok) { toast.success('Proveedor eliminado'); refreshAll(); }
+   384→    else toast.error((json as { error: string }).error || 'No se pudo eliminar');
+   385→  };
+   386→
+   387→  const agotados = data?.alertas.filter((a) => a.estado === 'AGOTADO') ?? [];
+   388→  const porAgotarse = data?.alertas.filter((a) => a.estado === 'POR_AGOTARSE') ?? [];
+   389→  const nombreTienda = data?.tienda.nombre ?? 'Mi Tienda';
+   390→
+   391→  return (
+   392→    <div className="min-h-screen flex flex-col bg-gradient-to-br from-gray-50 via-white to-emerald-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-emerald-950/20">
+   393→      {/* Header */}
+   394→      <header className="sticky top-0 z-50 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border-b border-border">
+   395→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   396→          <div className="flex items-center justify-between h-14">
+   397→            <div className="flex items-center gap-2.5">
+   398→              <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-1.5 sm:p-2 rounded-xl shadow-lg shadow-emerald-500/20"><Store className="h-4 w-4 sm:h-5 sm:w-5 text-white" /></div>
+   399→              <div><h1 className="text-sm sm:text-lg font-bold tracking-tight leading-tight">{data?.tienda.nombre ?? '...'}</h1><p className="text-[10px] text-muted-foreground hidden sm:block">Panel de Control de Inventario</p></div>
+   400→            </div>
+   401→            <div className="flex items-center gap-2">
+   402→              {ultimaAct && <span className="text-[10px] text-muted-foreground hidden md:block tabular-nums">{ultimaAct.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>}
+   403→              <Button variant="ghost" size="icon" onClick={refreshAll} disabled={loading} className="h-8 w-8"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+   404→            </div>
+   405→          </div>
+   406→        </div>
+   407→      </header>
+   408→
+   409→      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+   410→        {/* KPIs */}
+   411→        <section aria-label="Indicadores clave">
+   412→          {loading ? <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[1,2,3,4].map(i=><Card key={i}><CardContent className="p-4"><Skeleton className="h-8 w-16 mb-2" /><Skeleton className="h-3 w-24" /></CardContent></Card>)}</div> : error ? (
+   413→            <div className="flex flex-col items-center py-12"><CircleAlert className="h-12 w-12 text-muted-foreground mb-4" /><p className="text-sm mb-3">{error}</p><Button onClick={fetchDashboard} variant="outline" size="sm" className="gap-1"><RefreshCw className="h-3.5 w-3.5" />Reintentar</Button></div>
+   414→          ) : (
+   415→            <>
+   416→              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+   417→                <KpiCard title="Total Productos" value={data!.kpis.totalProductos} description="Productos únicos" icon={Package} color="emerald" delay={0} />
+   418→                <KpiCard title="Proveedores" value={data!.kpis.totalProveedores} description="Distribuidores aliados" icon={Users} color="sky" delay={0.08} />
+   419→                <KpiCard title="Alertas" value={data!.kpis.alertasCriticas} description={data!.kpis.alertasCriticas > 0 ? 'Stock bajo o agotado' : 'Sin alertas'} icon={AlertTriangle} color={data!.kpis.alertasCriticas > 0 ? 'rose' : 'emerald'} delay={0.16} />
+   420→                <KpiCard title="Saludables" value={data!.kpis.productosSaludables} description="Stock suficiente" icon={CheckCircle2} color="emerald" delay={0.24} />
+   421→              </div>
+   422→              {data!.kpis.alertasCriticas > 0 && (
+   423→                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="mt-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+   424→                  <div className="flex items-center gap-2"><TrendingDown className="h-4 w-4 text-rose-600 flex-shrink-0" /><p className="text-xs text-rose-700 dark:text-rose-300"><strong>{agotados.length} agotado{agotados.length !== 1 ? 's' : ''}</strong> y <strong>{porAgotarse.length} crítico{porAgotarse.length !== 1 ? 's' : ''}</strong>. Clic en el stock para editar.</p></div>
+   425→                </motion.div>
+   426→              )}
+   427→            </>
+   428→          )}
+   429→        </section>
+   430→
+   431→        {/* Tabs */}
+   432→        <section className="mt-5">
+   433→          <Tabs value={activeTab} onValueChange={setActiveTab}>
+   434→            <div className="flex items-center justify-between mb-3 gap-2">
+   435→              <TabsList>
+   436→                <TabsTrigger value="alertas" className="gap-1 text-xs sm:text-sm"><AlertTriangle className="h-3.5 w-3.5" />Alertas{data && data.kpis.alertasCriticas > 0 && <Badge variant="destructive" className="ml-0.5 text-[10px] px-1.5 py-0">{data.kpis.alertasCriticas}</Badge>}</TabsTrigger>
+   437→                <TabsTrigger value="productos" className="gap-1 text-xs sm:text-sm"><LayoutGrid className="h-3.5 w-3.5" />Productos</TabsTrigger>
+   438→                <TabsTrigger value="proveedores" className="gap-1 text-xs sm:text-sm"><Users className="h-3.5 w-3.5" />Proveedores</TabsTrigger>
+   439→                <TabsTrigger value="analisis" className="gap-1 text-xs sm:text-sm"><BarChart3 className="h-3.5 w-3.5" />Análisis</TabsTrigger>
+   440→              </TabsList>
+   441→              <ProductoFormDialog proveedores={proveedoresData} onSaved={refreshAll} />
+   442→            </div>
+   443→
+   444→            {/* ── TAB ALERTAS ── */}
+   445→            <TabsContent value="alertas">
+   446→              <div className="flex items-center justify-between mb-2">
+   447→                <h2 className="text-base font-bold flex items-center gap-2">Alertas Críticas {data && <Badge variant="destructive" className="tabular-nums text-xs">{data.alertas.length}</Badge>}</h2>
+   448→                {data && data.alertas.length > 0 && <div className="flex items-center gap-2 text-[10px] text-muted-foreground"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />{agotados.length}</span><Separator orientation="vertical" className="h-3" /><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" />{porAgotarse.length}</span></div>}
+   449→              </div>
+   450→              {data && data.alertas.length > 0 ? (
+   451→                <ScrollArea className="max-h-[600px]"><div className="pr-3 space-y-2">
+   452→                  <AnimatePresence>{data.alertas.map((a, i) => {
+   453→                    const isAg = a.estado === 'AGOTADO';
+   454→                    const waUrl = buildWhatsAppUrl(a.proveedor.telefono, a.proveedor.contacto, nombreTienda, a.nombre, a.stockActual, a.stockMinimo);
+   455→                    return (
+   456→                      <motion.div key={a.id} initial={{ opacity: 0, x: -15 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}>
+   457→                        <Card className={`border ${isAg ? 'border-rose-300 bg-rose-50/50 dark:border-rose-800 dark:bg-rose-950/20' : 'border-amber-300 bg-amber-50/50 dark:border-amber-800 dark:bg-amber-950/20'}`}>
+   458→                          <CardContent className="p-3 sm:p-4">
+   459→                            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+   460→                              <div className="flex items-start gap-2.5 flex-1 min-w-0">
+   461→                                <div className={`mt-0.5 rounded-full p-1 flex-shrink-0 ${isAg ? 'bg-rose-100 dark:bg-rose-900/60' : 'bg-amber-100 dark:bg-amber-900/60'}`}>
+   462→                                  {isAg ? <X className="h-3.5 w-3.5 text-rose-600" /> : <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
+   463→                                </div>
+   464→                                <div className="flex-1 min-w-0">
+   465→                                  <div className="flex items-center gap-1.5 flex-wrap">
+   466→                                    <h4 className="font-semibold text-sm truncate">{a.nombre}</h4>
+   467→                                    <Badge variant={ESTADO_BADGE[a.estado].variant} className={`text-[10px] font-bold px-1.5 py-0 ${ESTADO_BADGE[a.estado].cls}`}>{ESTADO_BADGE[a.estado].label}</Badge>
+   468→                                    {a.categoria && <Badge variant="outline" className="text-[10px] px-1.5 py-0">{a.categoria}</Badge>}
+   469→                                  </div>
+   470→                                  <div className="mt-1.5">
+   471→                                    <StockEditor value={a.stockActual} onSave={(v) => updateStock(a.id, v)} />
+   472→                                    <p className="text-[10px] text-muted-foreground">mín: {a.stockMinimo} · {fmt(a.precio)}</p>
+   473→                                  </div>
+   474→                                  <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground"><Users className="h-3 w-3" />{a.proveedor.contacto} · {a.proveedor.empresa}</div>
+   475→                                </div>
+   476→                              </div>
+   477→                              <div className="flex items-center gap-1.5 flex-shrink-0">
+   478→                                <TooltipProvider><Tooltip><TooltipTrigger asChild><Button onClick={() => window.open(waUrl, '_blank', 'noopener,noreferrer')} className="bg-[#25D366] hover:bg-[#1ebe57] text-white gap-1.5 h-8 text-xs shadow-md" size="sm">{WA_ICON}<span className="hidden sm:inline">Pedir</span></Button></TooltipTrigger><TooltipContent>Pedir a {a.proveedor.contacto}</TooltipContent></Tooltip></TooltipProvider>
+   479→                                <WhatsAppPreview alerta={a} nombreTienda={nombreTienda} />
+   480→                              </div>
+   481→                            </div>
+   482→                          </CardContent>
+   483→                        </Card>
+   484→                      </motion.div>
+   485→                    );
+   486→                  })}</AnimatePresence>
+   487→                </div></ScrollArea>
+   488→              ) : !loading && <div className="text-center py-14"><div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-full p-3 w-fit mx-auto mb-3"><Package className="h-7 w-7 text-emerald-500" /></div><h3 className="font-semibold">Todo en orden</h3><p className="text-xs text-muted-foreground mt-1">Todos los productos tienen stock suficiente.</p></div>}
+   489→            </TabsContent>
+   490→
+   491→            {/* ── TAB PRODUCTOS ── */}
+   492→            <TabsContent value="productos">
+   493→              <div className="flex flex-col sm:flex-row gap-2 mb-3">
+   494→                <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input placeholder="Buscar por nombre, código o proveedor..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="pl-9 h-9 text-sm" /></div>
+   495→                <div className="flex gap-2">
+   496→                  <Select value={filtroCategoria} onValueChange={setFiltroCategoria}><SelectTrigger className="w-[130px] h-9 text-xs"><Filter className="h-3 w-3 mr-1" /><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todas">Todas</SelectItem>{productosData?.categorias.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select>
+   497→                  <Select value={filtroEstado} onValueChange={setFiltroEstado}><SelectTrigger className="w-[120px] h-9 text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos</SelectItem><SelectItem value="normal">Óptimo</SelectItem><SelectItem value="bajo">Crítico</SelectItem><SelectItem value="agotado">Agotado</SelectItem></SelectContent></Select>
+   498→                </div>
+   499→              </div>
+   500→              {productosData && <p className="text-[10px] text-muted-foreground mb-2 tabular-nums">{productosData.totalFiltrados} producto{productosData.totalFiltrados !== 1 ? 's' : ''}</p>}
+   501→              {loadingProductos ? <div className="space-y-2">{[1,2,3,4].map(i=><Skeleton key={i} className="h-12 w-full rounded-lg" />)}</div> : productosData && productosData.productos.length > 0 ? (
+   502→                <ScrollArea className="max-h-[500px]"><div className="rounded-xl border overflow-hidden">
+   503→                  <table className="w-full text-xs sm:text-sm">
+   504→                    <thead className="bg-muted/50 sticky top-0 z-10"><tr>
+   505→                      <th className="text-left p-2.5 font-semibold">Producto</th>
+   506→                      <th className="text-left p-2.5 font-semibold hidden sm:table-cell">Categoría</th>
+   507→                      <th className="text-center p-2.5 font-semibold">Stock</th>
+   508→                      <th className="text-right p-2.5 font-semibold hidden md:table-cell">P. Compra</th>
+   509→                      <th className="text-right p-2.5 font-semibold hidden md:table-cell">P. Venta</th>
+   510→                      <th className="text-center p-2.5 font-semibold">Estado</th>
+   511→                      <th className="text-center p-2.5 font-semibold">Acciones</th>
+   512→                    </tr></thead>
+   513→                    <tbody>
+   514→                      {productosData.productos.map((p) => {
+   515→                        const eb = ESTADO_BADGE[p.estado];
+   516→                        const waUrl = buildWhatsAppUrl(p.proveedor.telefono, p.proveedor.contacto, nombreTienda, p.nombre, p.stockActual, p.stockMinimo);
+   517→                        return (
+   518→                          <tr key={p.id} className="border-t hover:bg-muted/30 transition-colors">
+   519→                            <td className="p-2.5"><div><p className="font-medium truncate max-w-[180px]">{p.nombre}</p>{p.codigoBarras && <p className="text-[10px] text-muted-foreground">{p.codigoBarras}</p>}</div></td>
+   520→                            <td className="p-2.5 hidden sm:table-cell">{p.categoria ? <Badge variant="outline" className="text-[10px]">{p.categoria}</Badge> : '—'}</td>
+   521→                            <td className="p-2.5 text-center"><StockEditor value={p.stockActual} onSave={(v) => updateStock(p.id, v)} /></td>
+   522→                            <td className="p-2.5 text-right tabular-nums hidden md:table-cell">{fmt(p.precioCompra)}</td>
+   523→                            <td className="p-2.5 text-right tabular-nums hidden md:table-cell">{fmt(p.precioVenta)}</td>
+   524→                            <td className="p-2.5 text-center"><Badge variant={eb.variant} className={`text-[10px] font-bold ${eb.cls}`}>{eb.label}</Badge></td>
+   525→                            <td className="p-2.5 text-center">
+   526→                              <div className="flex items-center justify-center gap-0.5">
+   527→                                <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setEditProducto(p)}><Pencil className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Editar</TooltipContent></Tooltip></TooltipProvider>
+   528→                                {(p.estado === 'AGOTADO' || p.estado === 'POR_AGOTARSE') && (
+   529→                                  <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-[#25D366] hover:text-[#1ebe57] hover:bg-[#25D366]/10" onClick={() => window.open(waUrl, '_blank', 'noopener,noreferrer')}>{WA_ICON}</Button></TooltipTrigger><TooltipContent>Pedir por WhatsApp</TooltipContent></Tooltip></TooltipProvider>
+   530→                                )}
+   531→                                <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-destructive hover:text-destructive/80" onClick={() => deleteProducto(p.id, p.nombre)}><Trash2 className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Eliminar</TooltipContent></Tooltip></TooltipProvider>
+   532→                              </div>
+   533→                            </td>
+   534→                          </tr>
+   535→                        );
+   536→                      })}
+   537→                    </tbody>
+   538→                  </table>
+   539→                </div></ScrollArea>
+   540→              ) : !loadingProductos && <div className="text-center py-12"><Search className="h-7 w-7 text-muted-foreground mx-auto mb-2" /><p className="text-xs text-muted-foreground">Sin resultados.</p></div>}
+   541→            </TabsContent>
+   542→
+   543→            {/* ── TAB PROVEEDORES ── */}
+   544→            <TabsContent value="proveedores">
+   545→              <div className="flex items-center justify-between mb-3">
+   546→                <h2 className="text-base font-bold">Directorio de Proveedores</h2>
+   547→                <ProveedorFormDialog onSaved={refreshAll} />
+   548→              </div>
+   549→              <ScrollArea className="max-h-[500px]"><div className="grid gap-2 pr-3">
+   550→                {proveedoresData.length === 0 ? <div className="text-center py-12"><Users className="h-7 w-7 text-muted-foreground mx-auto mb-2" /><p className="text-xs text-muted-foreground">Sin proveedores registrados.</p></div> : proveedoresData.map((prov) => (
+   551→                  <Card key={prov.id} className="hover:shadow-sm transition-shadow">
+   552→                    <CardContent className="p-3 sm:p-4">
+   553→                      <div className="flex items-center justify-between gap-2">
+   554→                        <div className="flex-1 min-w-0">
+   555→                          <div className="flex items-center gap-2">
+   556→                            <div className="bg-sky-100 dark:bg-sky-900/60 p-1.5 rounded-lg flex-shrink-0"><Store className="h-4 w-4 text-sky-600 dark:text-sky-400" /></div>
+   557→                            <div className="min-w-0">
+   558→                              <h4 className="font-semibold text-sm truncate">{prov.nombre}</h4>
+   559→                              <p className="text-xs text-muted-foreground truncate">{prov.empresa}</p>
+   560→                            </div>
+   561→                          </div>
+   562→                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground sm:ml-10">
+   563→                            <span className="flex items-center gap-1"><Users className="h-3 w-3" />{prov.contacto}</span>
+   564→                            <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{prov.telefono}</span>
+   565→                            <span className="flex items-center gap-1"><Package className="h-3 w-3" />{prov._count.productos} producto{prov._count.productos !== 1 ? 's' : ''}</span>
+   566→                          </div>
+   567→                        </div>
+   568→                        <div className="flex items-center gap-1 flex-shrink-0">
+   569→                          <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-8 text-[#25D366] hover:text-[#1ebe57] hover:bg-[#25D366]/10 gap-1" onClick={() => window.open(`https://wa.me/${prov.telefono.replace(/[^0-9]/g, '')}`, '_blank', 'noopener,noreferrer')}>{WA_ICON}<span className="hidden sm:inline text-[10px]">WhatsApp</span></Button></TooltipTrigger><TooltipContent>Chatear con {prov.contacto}</TooltipContent></Tooltip></TooltipProvider>
+   570→                          <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => setEditProveedor(prov)}><Pencil className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Editar</TooltipContent></Tooltip></TooltipProvider>
+   571→                          <TooltipProvider><Tooltip><TooltipTrigger asChild><Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-destructive hover:text-destructive/80" onClick={() => deleteProveedor(prov.id, prov.empresa)}><Trash2 className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Eliminar</TooltipContent></Tooltip></TooltipProvider>
+   572→                        </div>
+   573→                      </div>
+   574→                    </CardContent>
+   575→                  </Card>
+   576→                ))}
+   577→              </div></ScrollArea>
+   578→            </TabsContent>
+   579→
+   580→            {/* ── TAB ANÁLISIS ── */}
+   581→            <TabsContent value="analisis">
+   582→              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+   583→                {productosData?.statsPorCategoria && productosData.statsPorCategoria.length > 0 && (
+   584→                  <Card><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><BarChart3 className="h-4 w-4 text-muted-foreground" />Estado por Categoría</CardTitle></CardHeader><CardContent><div className="h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={productosData.statsPorCategoria.map((s) => ({ name: s.categoria.length > 10 ? s.categoria.slice(0, 10) + '…' : s.categoria, fullName: s.categoria, Saludables: s.total - s.enRiesgo, 'En Riesgo': s.enRiesgo }))} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}><CartesianGrid strokeDasharray="3 3" opacity={0.3} /><XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis tick={{ fontSize: 10 }} allowDecimals={false} /><RechartsTooltip contentStyle={{ borderRadius: '8px', fontSize: '11px' }} labelFormatter={(_, p) => p?.[0]?.payload?.fullName ?? ''} /><Bar dataKey="Saludables" stackId="a" fill="#10b981" /><Bar dataKey="En Riesgo" stackId="a" fill="#f43f5e" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div></CardContent></Card>
+   585→                )}
+   586→                {data && (
+   587→                  <Card><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><ClipboardCheck className="h-4 w-4 text-muted-foreground" />Salud del Inventario</CardTitle></CardHeader><CardContent><div className="h-64"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{ name: 'Saludables', value: data.kpis.productosSaludables, fill: '#10b981' }, { name: 'Críticos', value: porAgotarse.length, fill: '#f59e0b' }, { name: 'Agotados', value: agotados.length, fill: '#f43f5e' }]} cx="50%" cy="50%" innerRadius={45} outerRadius={75} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>{[0,1,2].map((i) => <Cell key={i} fill={['#10b981', '#f59e0b', '#f43f5e'][i]} />)}</Pie><RechartsTooltip contentStyle={{ borderRadius: '8px', fontSize: '11px' }} /><Legend iconSize={10} wrapperStyle={{ fontSize: '11px' }} /></PieChart></ResponsiveContainer></div></CardContent></Card>
+   588→                )}
+   589→              </div>
+   590→              {data && data.alertas.length > 0 && (
+   591→                <Card className="mt-4"><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><AlertCircle className="h-4 w-4 text-muted-foreground" />Proveedores con Alertas</CardTitle></CardHeader><CardContent>
+   592→                  <div className="space-y-2">
+   593→                    {Array.from(new Map(data.alertas.map((a) => [a.proveedor.telefono, { p: a.proveedor, items: data.alertas.filter((al) => al.proveedor.telefono === a.proveedor.telefono) }])).values()).sort((a, b) => b.items.length - a.items.length).map(({ p, items }) => (
+   594→                      <div key={p.telefono} className="flex items-center justify-between bg-muted/50 rounded-lg p-2.5">
+   595→                        <div><p className="font-medium text-xs">{p.contacto}</p><p className="text-[10px] text-muted-foreground">{p.empresa}</p></div>
+   596→                        <div className="flex items-center gap-2">
+   597→                          <Badge variant="destructive" className="text-[10px]">{items.length}</Badge>
+   598→                          <Button size="sm" variant="ghost" className="h-7 text-[#25D366] hover:bg-[#25D366]/10" onClick={() => { items.forEach((it) => window.open(buildWhatsAppUrl(it.proveedor.telefono, it.proveedor.contacto, nombreTienda, it.nombre, it.stockActual, it.stockMinimo), '_blank', 'noopener,noreferrer')); toast.success(`${items.length} pedidos enviados`); }}>{WA_ICON}</Button>
+   599→                        </div>
+   600→                      </div>
+   601→                    ))}
+   602→                  </div>
+   603→                </CardContent></Card>
+   604→              )}
+   605→            </TabsContent>
+   606→          </Tabs>
+   607→        </section>
+   608→      </main>
+   609→
+   610→      {/* Modales de edición */}
+   611→      {editProducto && <ProductoFormDialog proveedores={proveedoresData} onSaved={() => { setEditProducto(null); refreshAll(); }} editData={editProducto} />}
+   612→      {editProveedor && <ProveedorFormDialog onSaved={() => { setEditProveedor(null); refreshAll(); }} editData={editProveedor} />}
+   613→
+   614→      {/* Footer */}
+   615→      <footer className="border-t border-border bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm mt-auto">
+   616→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+   617→          <div className="flex flex-col sm:flex-row items-center justify-between gap-1 text-[10px] sm:text-xs text-muted-foreground">
+   618→            <div className="flex items-center gap-1.5"><Store className="h-3 w-3" /><span>{nombreTienda} — Sistema de Gestión</span></div>
+   619→            <span className="tabular-nums">{ultimaAct ? `Actualizado: ${ultimaAct.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : '—'}</span>
+   620→          </div>
+   621→        </div>
+   622→      </footer>
+   623→    </div>
+   624→  );
+   625→}
