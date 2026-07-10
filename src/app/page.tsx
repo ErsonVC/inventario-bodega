@@ -118,17 +118,34 @@ function StockEditor({ value, minimo, onSave }: { value: number; minimo: number;
     setEditing(false);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      save();
+    } else if (e.key === 'Escape') {
+      setEditing(false);
+      setVal(String(value));
+    }
+  };
+
   if (editing) {
     return <div className="flex items-center gap-1">
-      <Input type="number" min={0} value={val} onChange={(e) => setVal(e.target.value)} className="h-7 w-16 text-xs text-center" autoFocus onKeyDown={(e) => e.key === 'Enter' && save()} />
-      <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={save} disabled={saving}><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /></Button>
-      <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => { setEditing(false); setVal(String(value)); }}><X className="h-3.5 w-3.5" /></Button>
+      <Input
+        type="number"
+        min={0}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        className="h-8 w-20 text-xs text-center"
+        autoFocus
+        onKeyDown={handleKeyDown}
+      />
+      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={save} disabled={saving}><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /></Button>
+      <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => { setEditing(false); setVal(String(value)); }}><X className="h-3.5 w-3.5" /></Button>
     </div>;
   }
 
   return <button onClick={() => { setVal(String(value)); setEditing(true); }} className="group cursor-pointer inline-flex flex-col items-center gap-0.5">
-    <span className="font-bold tabular-nums">{value}</span>
-    <Progress value={minimo > 0 ? Math.min(stockPct(value, minimo), 100) : (value > 0 ? 100 : 0)} className="h-1 w-14" />
+    <span className="font-bold tabular-nums text-sm">{value}</span>
+    <Progress value={minimo > 0 ? Math.min(stockPct(value, minimo), 100) : (value > 0 ? 100 : 0)} className="h-1.5 w-16" />
     <Pencil className="h-2.5 w-2.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
   </button>;
 }
@@ -187,6 +204,37 @@ function WhatsAppPreview({ alerta, nombreTienda }: { alerta: ProductoBase; nombr
 
 // ─── Formulario Producto ─────────────────────────────────────────
 
+// Componente helper para campos de formulario (movido fuera para evitar re-renders)
+interface FormFieldProps {
+  label: string;
+  name: string;
+  type?: string;
+  placeholder?: string;
+  prefix?: React.ReactNode;
+  value: string;
+  onChange: (value: string) => void;
+  inputClassName?: string;
+}
+
+function FormField({ label, name, type = 'text', placeholder, prefix, value, onChange, inputClassName }: FormFieldProps) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs font-medium" htmlFor={`field-${name}`}>{label}</Label>
+      <div className="relative">
+        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground z-10">{prefix}</span>}
+        <Input
+          id={`field-${name}`}
+          type={type}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${inputClassName} ${prefix ? 'pl-8' : ''}`}
+        />
+      </div>
+    </div>
+  );
+}
+
 function ProductoFormDialog({ proveedores, onSaved, editData }: {
   proveedores: ProveedorConConteo[];
   onSaved: () => void;
@@ -201,7 +249,9 @@ function ProductoFormDialog({ proveedores, onSaved, editData }: {
   });
   const [saving, setSaving] = useState(false);
 
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const set = useCallback((k: string, v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+  }, []);
 
   const submit = async () => {
     if (!form.nombre.trim() || !form.proveedorId) { toast.error('Nombre y Proveedor son obligatorios'); return; }
@@ -217,36 +267,86 @@ function ProductoFormDialog({ proveedores, onSaved, editData }: {
     finally { setSaving(false); }
   };
 
-  const inputCls = 'h-9 text-sm';
-  const F = ({ label, name, type = 'text', placeholder, prefix }: { label: string; name: string; type?: string; placeholder?: string; prefix?: React.ReactNode }) => (
-    <div className="space-y-1.5">
-      <Label className="text-xs font-medium">{label}</Label>
-      <div className="relative">
-        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">{prefix}</span>}
-        <Input type={type} placeholder={placeholder} value={form[name]} onChange={(e) => set(name, e.target.value)} className={`${inputCls} ${prefix ? 'pl-8' : ''}`} />
-      </div>
-    </div>
-  );
+  const inputCls = 'h-10 text-sm';
 
   const content = (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
-      <div className="sm:col-span-2"><F label="Nombre del producto *" name="nombre" placeholder="Ej: Arroz Extra 5kg" /></div>
-      <F label="Código de barras / ID" name="codigoBarras" placeholder="Ej: ARB-001 (opcional)" prefix={<Tag className="h-3.5 w-3.5" />} />
+      <div className="sm:col-span-2">
+        <FormField
+          label="Nombre del producto *"
+          name="nombre"
+          placeholder="Ej: Arroz Extra 5kg"
+          value={form.nombre}
+          onChange={(v) => set('nombre', v)}
+          inputClassName={inputCls}
+        />
+      </div>
+      <FormField
+        label="Código de barras / ID"
+        name="codigoBarras"
+        placeholder="Ej: ARB-001 (opcional)"
+        prefix={<Tag className="h-3.5 w-3.5" />}
+        value={form.codigoBarras}
+        onChange={(v) => set('codigoBarras', v)}
+        inputClassName={inputCls}
+      />
       <div className="space-y-1.5">
-        <Label className="text-xs font-medium">Proveedor *</Label>
+        <Label className="text-xs font-medium" htmlFor="proveedor-select">Proveedor *</Label>
         <Select value={form.proveedorId} onValueChange={(v) => set('proveedorId', v)}>
-          <SelectTrigger className={inputCls}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+          <SelectTrigger id="proveedor-select" className={inputCls}><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
           <SelectContent>{proveedores.map((p) => <SelectItem key={p.id} value={p.id}>{p.empresa}</SelectItem>)}</SelectContent>
         </Select>
       </div>
       <div className="space-y-1.5">
-        <Label className="text-xs font-medium">Categoría</Label>
-        <Input placeholder="Ej: Abarrotes" value={form.categoria} onChange={(e) => set('categoria', e.target.value)} className={inputCls} />
+        <Label className="text-xs font-medium" htmlFor="categoria-input">Categoría</Label>
+        <Input
+          id="categoria-input"
+          placeholder="Ej: Abarrotes"
+          value={form.categoria}
+          onChange={(e) => set('categoria', e.target.value)}
+          className={inputCls}
+        />
       </div>
-      <F label="Precio de Compra *" name="precioCompra" type="number" placeholder="0.00" prefix={<DollarSign className="h-3.5 w-3.5" />} />
-      <F label="Precio de Venta *" name="precioVenta" type="number" placeholder="0.00" prefix={<DollarSign className="h-3.5 w-3.5" />} />
-      <F label="Stock Actual *" name="stockActual" type="number" placeholder="0" prefix={<Package className="h-3.5 w-3.5" />} />
-      <F label="Stock Mínimo *" name="stockMinimo" type="number" placeholder="5" prefix={<AlertTriangle className="h-3.5 w-3.5" />} />
+      <FormField
+        label="Precio de Compra *"
+        name="precioCompra"
+        type="number"
+        placeholder="0.00"
+        prefix={<DollarSign className="h-3.5 w-3.5" />}
+        value={form.precioCompra}
+        onChange={(v) => set('precioCompra', v)}
+        inputClassName={inputCls}
+      />
+      <FormField
+        label="Precio de Venta *"
+        name="precioVenta"
+        type="number"
+        placeholder="0.00"
+        prefix={<DollarSign className="h-3.5 w-3.5" />}
+        value={form.precioVenta}
+        onChange={(v) => set('precioVenta', v)}
+        inputClassName={inputCls}
+      />
+      <FormField
+        label="Stock Actual *"
+        name="stockActual"
+        type="number"
+        placeholder="0"
+        prefix={<Package className="h-3.5 w-3.5" />}
+        value={form.stockActual}
+        onChange={(v) => set('stockActual', v)}
+        inputClassName={inputCls}
+      />
+      <FormField
+        label="Stock Mínimo *"
+        name="stockMinimo"
+        type="number"
+        placeholder="5"
+        prefix={<AlertTriangle className="h-3.5 w-3.5" />}
+        value={form.stockMinimo}
+        onChange={(v) => set('stockMinimo', v)}
+        inputClassName={inputCls}
+      />
     </div>
   );
 
@@ -255,10 +355,13 @@ function ProductoFormDialog({ proveedores, onSaved, editData }: {
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); else setOpen(true); }}>
       {!editData && <DialogTrigger asChild><Button className="gap-1.5"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Agregar Producto</span></Button></DialogTrigger>}
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{editData ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle><DialogDescription>{editData ? 'Modifica los datos del producto' : 'Registra un producto en el inventario'}</DialogDescription></DialogHeader>
         {content}
-        <DialogFooter><Button variant="outline" onClick={close}>Cancelar</Button><Button onClick={submit} disabled={saving} className="gap-1">{editData ? <CheckCircle2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{saving ? '...' : editData ? 'Guardar' : 'Crear'}</Button></DialogFooter>
+        <DialogFooter className="flex-col sm:flex-row gap-2">
+          <Button variant="outline" onClick={close} className="w-full sm:w-auto">Cancelar</Button>
+          <Button onClick={submit} disabled={saving} className="gap-1 w-full sm:w-auto">{editData ? <CheckCircle2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{saving ? '...' : editData ? 'Guardar' : 'Crear'}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -270,7 +373,10 @@ function ProveedorFormDialog({ onSaved, editData }: { onSaved: () => void; editD
   const [open, setOpen] = useState(!!editData);
   const [form, setForm] = useState({ empresa: editData?.empresa ?? '', contacto: editData?.contacto ?? '', telefono: editData?.telefono ?? '', nombre: editData?.nombre ?? '' });
   const [saving, setSaving] = useState(false);
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const set = useCallback((k: string, v: string) => {
+    setForm((f) => ({ ...f, [k]: v }));
+  }, []);
 
   const submit = async () => {
     if (!form.empresa.trim() || !form.contacto.trim() || !form.telefono.trim()) { toast.error('Empresa, Contacto y Teléfono son obligatorios'); return; }
@@ -290,17 +396,56 @@ function ProveedorFormDialog({ onSaved, editData }: { onSaved: () => void; editD
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); else setOpen(true); }}>
       {!editData && <DialogTrigger asChild><Button className="gap-1.5"><UserPlus className="h-4 w-4" /><span className="hidden sm:inline">Agregar Proveedor</span></Button></DialogTrigger>}
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{editData ? 'Editar Proveedor' : 'Nuevo Proveedor'}</DialogTitle>{!editData && <DialogDescription>Registra un distribuidor</DialogDescription>}</DialogHeader>
         <div className="space-y-3 py-2">
-          <div className="space-y-1.5"><Label className="text-xs font-medium">Razón Social *</Label><Input placeholder="Ej: Alicorp S.A.C." value={form.empresa} onChange={(e) => set('empresa', e.target.value)} /></div>
-          <div className="space-y-1.5"><Label className="text-xs font-medium">Nombre Comercial *</Label><Input placeholder="Ej: Distribuidora San Jorge" value={form.nombre} onChange={(e) => set('nombre', e.target.value)} /></div>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-medium" htmlFor="empresa-input">Razón Social *</Label>
+            <Input
+              id="empresa-input"
+              placeholder="Ej: Alicorp S.A.C."
+              value={form.empresa}
+              onChange={(e) => set('empresa', e.target.value)}
+              className="h-10"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs font-medium" htmlFor="nombre-input">Nombre Comercial *</Label>
+            <Input
+              id="nombre-input"
+              placeholder="Ej: Distribuidora San Jorge"
+              value={form.nombre}
+              onChange={(e) => set('nombre', e.target.value)}
+              className="h-10"
+            />
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label className="text-xs font-medium">Contacto *</Label><Input placeholder="Ej: Juan Ejecutivo" value={form.contacto} onChange={(e) => set('contacto', e.target.value)} /></div>
-            <div className="space-y-1.5"><Label className="text-xs font-medium">Teléfono WhatsApp *</Label><Input placeholder="Ej: 51999999999" value={form.telefono} onChange={(e) => set('telefono', e.target.value)} /></div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium" htmlFor="contacto-input">Contacto *</Label>
+              <Input
+                id="contacto-input"
+                placeholder="Ej: Juan Ejecutivo"
+                value={form.contacto}
+                onChange={(e) => set('contacto', e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium" htmlFor="telefono-input">Teléfono WhatsApp *</Label>
+              <Input
+                id="telefono-input"
+                placeholder="Ej: 51999999999"
+                value={form.telefono}
+                onChange={(e) => set('telefono', e.target.value)}
+                className="h-10"
+              />
+            </div>
           </div>
         </div>
-        <DialogFooter><Button variant="outline" onClick={close}>Cancelar</Button><Button onClick={submit} disabled={saving} className="gap-1"><CheckCircle2 className="h-4 w-4" />{saving ? '...' : 'Guardar'}</Button></DialogFooter>
+        <DialogFooter className="flex-col sm:flex-row gap-2">
+          <Button variant="outline" onClick={close} className="w-full sm:w-auto">Cancelar</Button>
+          <Button onClick={submit} disabled={saving} className="gap-1 w-full sm:w-auto"><CheckCircle2 className="h-4 w-4" />{saving ? '...' : 'Guardar'}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
